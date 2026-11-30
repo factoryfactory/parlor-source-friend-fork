@@ -1,0 +1,2 @@
+import {shell} from './shell.mjs';
+export const renderPage=release=>'<!DOCTYPE html><html lang="en" data-release="'+release+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#213f32"><title>Parlor · The Living Room</title><link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/client/style.css"></head><body><div id="parlor">'+shell+'</div><script type="module" src="/client/main.js"></script></body></html>';

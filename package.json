@@ -1,0 +1,16 @@
+{
+  "name": "parlor-living-room",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:rtc": "node tests/rtc-loopback.mjs"
+  }
+}

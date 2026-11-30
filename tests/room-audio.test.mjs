@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {randomBytes} from 'node:crypto';
+import {parseMusicLink} from '../public/client/music-link.js';
+
+function wave(){
+  const pcm=Buffer.alloc(256+44);
+  pcm.write('RIFF');pcm.writeUInt32LE(pcm.length-8,4);pcm.write('WAVEfmt ',8);
+  pcm.writeUInt32LE(16,16);pcm.writeUInt16LE(1,20);pcm.writeUInt16LE(1,22);
+  pcm.writeUInt32LE(8000,24);pcm.writeUInt32LE(16000,28);
+  pcm.writeUInt16LE(2,32);pcm.writeUInt16LE(16,34);pcm.write('data',36);pcm.writeUInt32LE(256,40);
+  for(let i=0;i<128;i++)pcm.writeInt16LE(Math.round(Math.sin(i/3)*8000),44+i*2);
+  return pcm;
+}
+test('room audio uploads, seeks, replacement and final departure over HTTP',async t=>{
+  const proc=spawn(process.execPath,['server.mjs'],{env:{...process.env,PORT:'0',HOST:'127.0.0.1'},stdio:['ignore','pipe','pipe']});
+  t.after(()=>{proc.kill()});
+  const out=(await once(proc.stdout,'data'))[0].toString();
+  const origin=out.match(/http:\/\/127\.0\.0\.1:\d+/)[0];
+  const room='open-house',host=randomBytes(32).toString('hex'),guest=randomBytes(32).toString('hex');
+  const roomAction=(ticket,action,extra={})=>fetch(origin+'/api/room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({room,ticket,action,...extra})});
+  const upload=(token,rev,bytes,extra={})=>fetch(origin+'/api/music-files/'+room,{method:'POST',headers:{'Authorization':'Bearer '+token,'X-Music-Revision':String(rev),'X-Audio-Size':String(bytes.length),...extra},body:bytes});
+  const bytes=wave();
+  const read=(url,options)=>fetch(origin+url,options);
+  assert.equal((await upload(host,0,bytes)).status,403);
+  const joined=await (await roomAction(host,'join')).json();
+  assert.equal(joined.musicRevision,0);
+  assert.equal((await upload(host,0,Buffer.alloc(24))).status,415);
+  assert.equal((await upload(host,0,bytes,{'origin':'https://elsewhere.example'})).status,403);
+  assert.equal((await upload(host,0,bytes,{'X-Audio-Size':64000000})).status,413);
+  const first=await (await upload(host,0,bytes)).json();
+  assert.equal(first.musicRevision,1);assert.equal(first.playing,0);assert.ok(parseMusicLink(first.music).roomFile);
+  const guestState=await (await roomAction(guest,'join')).json();
+  assert.equal(guestState.music,first.music);
+  const partial=await read(first.music,{headers:{range:'bytes=12-35'}});
+  assert.equal(partial.status,206);assert.equal(partial.headers.get('content-range'),'bytes 12-35/'+bytes.length);
+  assert.deepEqual(Buffer.from(await partial.arrayBuffer()),bytes.subarray(12,36));
+  assert.equal((await read(first.music,{method:'HEAD'})).headers.get('content-type'),'audio/wav');
+  assert.equal((await read(first.music,{headers:{range:'bytes=999999-'}})).status,416);
+  assert.equal((await read(first.music.replace(room,'other-room'))).status,404);
+  assert.equal((await roomAction(host,'change-music',{room:'other-room',music:first.music,expectedRevision:1})).status,410);
+  assert.equal((await upload(guest,0,bytes)).status,409);
+  const second=await (await upload(guest,1,bytes)).json();
+  assert.notEqual(first.music,second.music);
+  assert.equal((await read(first.music)).status,404);
+  assert.equal((await roomAction(host,'change-music',{music:first.music,expectedRevision:2})).status,400);
+  await roomAction(guest,'leave');
+  assert.deepEqual(Buffer.from(await (await read(second.music)).arrayBuffer()),bytes);
+  await roomAction(host,'leave');assert.equal((await read(second.music)).status,404);
+  assert.equal((await roomAction(guest,'join',{music:second.music})).status,400);
+});

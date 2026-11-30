@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {roomTelevision} from '../public/client/room-tv.js';
+
+test('artwork changes during a pending or active screen share stay behind it until sharing ends',()=>{
+  const painted=[];
+  let flat=false;
+  const view={television:image=>painted.push(image)};
+  const flatVideo={srcObject:null,play:async()=>{}};
+  const flatArt={replaceChildren(child){this.firstChild=child}};
+  const tv=roomTelevision(()=>view,()=>flat,flatVideo,flatArt);
+  const a={},b={},video={srcObject:{}};
+  tv.setArtwork(a);
+  tv.setShare(null,true);
+  tv.setArtwork(b);
+  assert.deepEqual(painted,[a,null]);
+  tv.setShare(video,true);
+  tv.setArtwork(null);
+  tv.setArtwork(b);
+  assert.deepEqual(painted,[a,null,video]);
+  flat=true;
+  tv.setShare(video,true);
+  assert.equal(flatArt.hidden,true);
+  assert.equal(flatVideo.srcObject,video.srcObject);
+  tv.setShare(null,false);
+  assert.equal(painted.at(-1),b);
+  assert.equal(flatVideo.hidden,true);
+  assert.equal(flatArt.firstChild,b);
+  tv.setArtwork(null);
+  assert.equal(painted.at(-1),null);
+  assert.equal(flatArt.hidden,true);
+});
